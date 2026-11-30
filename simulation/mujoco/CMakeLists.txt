@@ -48,6 +48,9 @@ if(BUILD_TESTING)
   add_test(NAME sim_capture_pacing COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/test_capture_pacing.py $<TARGET_FILE:rb1_sim>)
   set_tests_properties(sim_capture_pacing PROPERTIES TIMEOUT 15)
+  add_test(NAME sim_door_npcs COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_door_npcs.py $<TARGET_FILE:rb1_sim>)
+  set_tests_properties(sim_door_npcs PROPERTIES TIMEOUT 15)
 endif()
 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../../simulation/demo/config/tof.yaml ${CMAKE_CURRENT_SOURCE_DIR}/../../simulation/demo/mapping/tof_only/generate_tof_calibration.py)

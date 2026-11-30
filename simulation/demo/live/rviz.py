@@ -9,6 +9,30 @@ from sensor_msgs.msg import PointCloud2,PointField
 from visualization_msgs.msg import Marker
 from geometry_msgs.msg import Point
 
+
+def publish_contours(node, source):
+    publisher = node.create_publisher(Marker, '/scan3d/contours',
+        QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+    with source.open() as stream:
+        next(stream)
+        segments = np.array([list(map(float, row.split(','))) for row in stream]).reshape(-1, 2, 2)
+    if not np.isfinite(segments).all():
+        raise ValueError('Nonfinite ToF contour')
+    marker = Marker()
+    marker.header.frame_id = 'map'
+    marker.ns = 'tof_contours'
+    marker.type = Marker.LINE_LIST
+    marker.pose.orientation.w = 1.
+    marker.scale.x = .025
+    marker.color.r, marker.color.g, marker.color.b, marker.color.a = 1., .57, .24, 1.
+    marker.points = [Point(x=float(x), y=float(y), z=.12) for x, y in segments.reshape(-1, 2)]
+    def publish():
+        marker.header.stamp = node.get_clock().now().to_msg()
+        publisher.publish(marker)
+
+    node.create_timer(1., publish)
+
+
 def main():
     session=Path(sys.argv[1]);rclpy.init();node=Node('rb_live_scan')
     cloud_pub=node.create_publisher(PointCloud2,'/scan3d/cloud',QoSProfile(depth=1,durability=DurabilityPolicy.TRANSIENT_LOCAL))
@@ -16,6 +40,8 @@ def main():
     path_pub=node.create_publisher(Marker,'/scan3d/trajectory',QoSProfile(depth=1,durability=DurabilityPolicy.TRANSIENT_LOCAL))
     info_pub=node.create_publisher(Marker,'/scan3d/info',QoSProfile(depth=10,durability=DurabilityPolicy.TRANSIENT_LOCAL))
     mesh_pub=node.create_publisher(Marker,'/rgb_tof/clay_mesh',QoSProfile(depth=1,durability=DurabilityPolicy.TRANSIENT_LOCAL))
+    if (session/'contours.csv').is_file():
+        publish_contours(node, session/'contours.csv')
     last_cloud=0;last_mesh=''
     def tick():
         nonlocal last_cloud,last_mesh

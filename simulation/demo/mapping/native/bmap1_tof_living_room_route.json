@@ -1,0 +1,113 @@
+{
+  "start_xy_m": [
+    0.8,
+    -0.6
+  ],
+  "clearance_radius_m": 0.25,
+  "route_length_m": 22.85,
+  "finish_yaw_deg": 144,
+  "scene": "simulation/scenarios/bmap1_demo_fixed_camera.xml",
+  "route_style": "Living-room-only corner and sofa viewpoints",
+  "waypoints": [
+    {
+      "x": 0.8,
+      "y": -0.6,
+      "speed_m_s": 0.08
+    },
+    {
+      "x": 0.32,
+      "y": -0.2,
+      "speed_m_s": 0.08,
+      "look_yaw_deg": 145
+    },
+    {
+      "x": 1.65,
+      "y": -1.15,
+      "speed_m_s": 0.08,
+      "reverse": true
+    },
+    {
+      "x": 1.96,
+      "y": -1.96,
+      "speed_m_s": 0.12,
+      "look_yaw_deg": -45
+    },
+    {
+      "x": 0.0,
+      "y": -1.94,
+      "speed_m_s": 0.12,
+      "look_yaw_deg": -90
+    },
+    {
+      "x": -1.99,
+      "y": -1.97,
+      "speed_m_s": 0.12,
+      "look_yaw_deg": -135
+    },
+    {
+      "x": -2.02,
+      "y": 0.58,
+      "speed_m_s": 0.12,
+      "look_yaw_deg": 0
+    },
+    {
+      "x": -2.0,
+      "y": 1.96,
+      "speed_m_s": 0.12,
+      "look_yaw_deg": 135
+    },
+    {
+      "x": -0.81,
+      "y": 2.02,
+      "speed_m_s": 0.12,
+      "look_yaw_deg": -90
+    },
+    {
+      "x": 0.98,
+      "y": 1.96,
+      "speed_m_s": 0.12,
+      "look_yaw_deg": 90
+    },
+    {
+      "x": 1.98,
+      "y": 1.97,
+      "speed_m_s": 0.12,
+      "look_yaw_deg": 45
+    },
+    {
+      "x": 1.96,
+      "y": 0.25,
+      "speed_m_s": 0.12,
+      "look_yaw_deg": 0
+    },
+    {
+      "x": 0.66,
+      "y": 0.65,
+      "speed_m_s": 0.12,
+      "look_yaw_deg": 180
+    },
+    {
+      "x": 0.65,
+      "y": -0.9,
+      "speed_m_s": 0.12
+    },
+    {
+      "x": 1.63,
+      "y": -1.12,
+      "speed_m_s": 0.08,
+      "reverse": true
+    },
+    {
+      "x": 0.32,
+      "y": -0.2,
+      "speed_m_s": 0.08,
+      "look_yaw_deg": 145
+    },
+    {
+      "x": 0.8,
+      "y": -0.6,
+      "speed_m_s": 0.08,
+      "reverse": true
+    }
+  ]
+}

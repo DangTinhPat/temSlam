@@ -65,3 +65,71 @@ bash simulation/demo/viewer/run_clay_rviz.sh datasets/raw/tof-PHIEN_QUET/final_m
 ```
 
 Để chuyển sang RB thật, thay nguồn MuJoCo bằng dữ liệu RGB/ToF và wheel/IMU đồng bộ từ driver, cùng bộ hiệu chuẩn RGB–ToF và camera gắn cố định. Bộ điều khiển RB tiếp tục phụ trách di chuyển.
+
+### Đối chứng ToF 8×8 và odometry
+
+Để thu lượt mới, tuyến `bmap1_tof_explore_route.json` quét quanh phòng chính và vòng trong quanh sofa. Lệnh đầu in đường dẫn `SESSION` để dùng làm `session` cho lệnh phát lại.
+
+```bash
+python3 simulation/demo/live/headless.py --tof-only --speed-factor 3 --route simulation/demo/mapping/native/bmap1_tof_explore_route.json
+python3 simulation/demo/mapping/tof_only/replay.py "$session" "$session/tof_explore_10hz" --10hz
+```
+
+Luồng thu ToF chạy từ đầu đến cuối trước khi tối ưu pose graph. `--10hz` giữ một mẫu theo mỗi ô thời gian 100 ms nếu có mẫu. Dùng cùng tùy chọn khi trích viền từ quỹ đạo này.
+
+Thêm `--two-rows` vào lệnh phát lại để thử map 2D. Mỗi cột gộp hàng 2 và 3 từ trên xuống sau khi hiệu chỉnh pitch/roll và lọc cao độ 10–45 cm. Hai điểm cách nhau không quá 5 cm theo bán kính ngang được lấy trung bình tọa độ. Khi chênh lệch lớn hơn, bản thử giữ điểm gần hơn. Lưới `occupancy.npz` dùng ô 5 cm và lưu ba giá trị `-1` chưa rõ, `0` trống, `100` vật cản.
+
+Tuyến `bmap1_tof_corner_revisit_route.json` cho robot nhìn góc đông nam theo cùng ba hướng ở lượt đi và lượt về. Khi xem bằng `live_rviz.py`, bản xem ban đầu dùng odom. Bộ xử lý chạy pose graph nền với dữ liệu đã thu và thay đồng thời bản đồ lẫn quỹ đạo khi có kết quả hội tụ. Mỗi lần giải cách nhau ít nhất 6 giây thực.
+
+Để thử tinh chỉnh bản đồ 2D sau khi đóng vòng, dùng `--refine-walls`. Bộ tinh chỉnh tìm các đoạn tường thẳng dài có đủ quan sát, dùng chúng để hiệu chỉnh nhẹ pose và giữ ràng buộc đóng vòng. Bản đồ 5 cm được dựng lại từ các điểm ToF với pose đã sửa. `wall_refinement_lines` trong `metrics.json` bằng 0 nếu lượt quét thiếu hình học phù hợp hoặc bước tinh chỉnh bị loại.
+
+```bash
+python3 simulation/demo/mapping/tof_only/replay.py "$session" "$session/tof_2d_refined" --10hz --two-rows --refine-walls
+python3 simulation/demo/mapping/tof_only/live_rviz.py "$session" --result "$session/tof_2d_refined"
+```
+
+Để quét cả ba phòng, dùng `simulation/demo/mapping/native/bmap1_tof_three_rooms_route.json`. Scene riêng `simulation/scenarios/bmap1_tof_three_rooms.xml` mở hai cửa bên. Tuyến đi qua cả hai cửa và dùng `look_yaw_deg` tại các điểm cần quay thân về phía góc tường, cửa hoặc sofa. Khi phát lại bản ghi ba phòng, truyền `--10hz --scene simulation/scenarios/bmap1_tof_three_rooms.xml`.
+
+Tuyến `simulation/demo/mapping/native/bmap1_tof_living_room_dense_route.json` quét riêng phòng khách với hai cửa đóng. Tuyến dài khoảng 35 m, có 28 điểm và bổ sung các lượt quan sát gần sofa cùng một lượt qua phía trong phòng.
+
+Phát lại tuyến bmap1 đã ghi bằng `sensors.log` và `odometry.jsonl`. Bản thử chiếu các tia ToF đã hiệu chuẩn, giữ điểm cao 10–95 cm, rồi căn chỉnh các nhóm điểm liên tiếp trên mặt phẳng XY. Pose graph dùng odom và chỉ thêm cạnh đóng vòng khi hai lượt quan sát đủ gần, khớp hai chiều và có đủ ràng buộc hình học. `live_capture.jsonl`, nếu có, chỉ dùng để chấm kết quả sau khi đã khóa các cạnh.
+
+```bash
+python3 simulation/demo/mapping/tof_only/replay.py "$session" "$session/tof_only_trial"
+python3 -m unittest discover -s simulation/demo/mapping/tof_only -p 'test_*.py'
+```
+
+Thư mục đầu ra mới chứa point cloud và quỹ đạo cho ba cấu hình gồm odom thuần, ghép scan cục bộ và pose graph có đóng vòng. `comparison.png` và `metrics.json` so với MuJoCo khi bản ghi có pose tham chiếu. Phép thử hiện dùng gá ToF cố định và hình học sàn phẳng của bmap1, chạy ngoại tuyến với NumPy, SciPy và Matplotlib.
+
+Để trích viền từ các mẫu ToF và pose đã đóng vòng, chạy:
+
+```bash
+python3 simulation/demo/mapping/tof_only/contours.py "$session" "$session/tof_only_trial/loop.csv" "$session/tof_only_trial/contours.csv"
+```
+
+CSV liệt kê các cặp đầu mút XY theo mét. Mặc định, bộ trích viền dùng mẫu ở cao độ 10–65 cm, nối khe tối đa 16 cm và giữ khe mở nếu có tia đi xuyên từ ít nhất ba khung. Có thể chỉnh bằng `--height` và `--max-gap`. Cầu nối RViz đọc `contours.csv` khi khởi động và xuất Marker trên `/scan3d/contours`.
+
+Để dựng bề mặt 3D trực tiếp từ point cloud đã đóng vòng, dùng SciPy và Trimesh:
+
+```bash
+python3 simulation/demo/mapping/tof_only/surface.py "$session/tof_only_trial/loop.ply" "$session/tof_only_trial/tof_surface.stl"
+bash simulation/demo/viewer/run_clay_rviz.sh "$session/tof_only_trial/tof_surface.stl"
+```
+
+Bộ dựng mặt tam giác hóa các cụm điểm có hướng bề mặt gần nhau và giới hạn độ dài cạnh bằng `--max-edge` (mặc định 0,18 m). STL biểu diễn các vùng có điểm hỗ trợ và có thể hở ở phần quét thưa.
+
+Để ghép theo mảng mặt và kiểm tra khe bằng các tia ToF, dùng cùng quỹ đạo đã tạo `loop.ply`:
+
+```bash
+python3 simulation/demo/mapping/tof_only/surface.py "$out/loop.ply" "$out/tof_surface_patches.stl" --session "$session" --trajectory "$out/loop.csv" --10hz
+```
+
+`out` là thư mục đầu ra của lần phát lại. Bỏ `--10hz` nếu quỹ đạo dùng chế độ 5 Hz. Tia xuyên qua vùng thiếu điểm trên một mảng có thể loại tam giác nếu được quan sát ở ít nhất ba khung. Bề mặt cong hoặc phần còn lại vẫn dùng phép ghép điểm cục bộ.
+
+Để xem riêng phần có dữ liệu đo, đặt đầu ra chính là `tof_surface_observed.stl` và thêm `--interpolated "$out/tof_surface_interpolated.stl"`. Bộ dựng mặt kiểm bốn vị trí trong mỗi tam giác. Một tam giác thuộc lớp có đo khi cả bốn vị trí đều có điểm ToF đo trực tiếp trong vòng 4 cm, nằm cách mặt phẳng tam giác tối đa 2,5 cm, với tổng cộng ít nhất ba khung cung cấp bằng chứng.
+
+Khi có bản ghi ToF, bộ dựng mặt hướng pháp tuyến về phía cảm biến đã đo. Với mesh mở, có thể chạy `run_clay_rviz.sh --two-sided "$out/tof_surface_observed.stl"` để xoay xem được cả hai phía. Chế độ này tạo bản hiển thị tạm từ cùng hình học.
+
+Thêm `--smooth` để làm mịn đầu ra chính trong khi ghim cạnh sắc và ranh giới lỗ. Khi tách lớp, các tam giác có thay đổi được kiểm tra lại bằng điểm ToF. Có thể thêm `--min-component-area .001` để lọc các mảnh rời có diện tích dưới 10 cm².
+
+`--fill 1.5` tăng giới hạn cạnh riêng cho phần vá trên mảng từ 18 lên 27 cm ở cấu hình mặc định. Phần nối thêm chỉ được xuất sang lớp nội suy và vẫn qua kiểm tra tia ToF. Cần truyền `--interpolated` khi dùng trọng số trên 1.

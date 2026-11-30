@@ -27,6 +27,15 @@ def workspace_root() -> Path:
 # is balanced by ENABLE.
 START_POSES = {"Nằm (homing)": "home", "Đứng (spawn)": "spawn_extended"}
 
+
+def apply_door_npcs(model, data, view):
+    """Mirror the simulator's NPC positions in another MuJoCo instance."""
+    for name in ('npc_west', 'npc_east'):
+        if name + '_x' in view:
+            mocap = model.body(name).mocapid.item()
+            data.mocap_pos[mocap, :2] = [float(view[name+'_x']), float(view[name+'_y'])]
+
+
 class NativeBackend:
     """Slow UI client; the native child owns the kHz control loop."""
 
@@ -42,6 +51,8 @@ class NativeBackend:
         self._sim_log = open(log_path, "a", buffering=1) if log_path else None
         self.telemetry_received_monotonic_s = 0.0
         self.view: Dict[str, str] = {}
+        self.view_received_monotonic_s = 0.0
+        self.tof_sample = None
         self.log = deque(maxlen=200)
         self._reader: Optional[threading.Thread] = None
         self._lock = threading.Lock()
@@ -94,13 +105,14 @@ class NativeBackend:
                 raise RuntimeError(f"RB dynamic model is missing: {model} (python3 tools/model/generate_dynamic_model.py)")
             self._command_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             self._ready.clear()
+            self.tof_sample = None
             command = [str(runner), "--model", str(model), "--rate", str(self.rate_hz),
                        "--command-port", str(self._command_port)]
             speed_factor = os.environ.get("RB1_SIM_SPEED_FACTOR")
             command += ["--speed-factor", speed_factor] if speed_factor else ["--realtime"]
             # Start keyframe: "home" (lying, limp until STANDUP) or "spawn_extended" (ENABLE balances it).
             command += ["--start-key", self.start_key]
-            if os.environ.get("RB1_LIVE_SLAM") == "1":
+            if os.environ.get("RB1_LIVE_SLAM") == "1" or os.environ.get("RB1_CAPTURE_SYNC") == "1":
                 command += ["--capture-sync"]
             # RB1_SIM_NOISE=<scale>: synthetic sensor noise (the runner default is none: a noiseless robot sits
             # unnaturally still).
@@ -131,8 +143,9 @@ class NativeBackend:
                     sys.path.insert(0, str(self.root / "simulation/demo/live"))
                     from session import LiveSession
                     self.live_scan = LiveSession(self.root, self.map_session)
-                    if os.environ.get("RB1_HEADLESS") != "1":
-                        self._open_mujoco_viewer(model)
+                if ((os.environ.get("RB1_LIVE_SLAM") == "1" or os.environ.get("RB1_CAPTURE_SYNC") == "1")
+                        and os.environ.get("RB1_HEADLESS") != "1"):
+                    self._open_mujoco_viewer(model)
             except Exception:
                 self.stop()
                 raise
@@ -273,6 +286,7 @@ class NativeBackend:
                     tmp.replace(target)
                 continue
             if line.startswith(("TOFMAP ", "MAPRESET")):
+                self.tof_sample = line[7:] if line.startswith("TOFMAP ") else None
                 camera = self._camera_process
                 if camera is not None and camera.poll() is None:
                     try:
@@ -333,6 +347,7 @@ class NativeBackend:
                 self.telemetry_received_monotonic_s = time.monotonic()
             elif line.startswith("VIEW|"):
                 self.view = self._parse(line)
+                self.view_received_monotonic_s = time.monotonic()
                 view_changed = True
             else:
                 self.log.append(line)

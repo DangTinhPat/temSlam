@@ -1,0 +1,11 @@
+{
+  "name": "map2",
+  "source": "datasets/raw/tof-20261128-085201-623748/tof_2d_house_sofa_spin_slice",
+  "scene": "simulation/scenarios/bmap1_tof_three_rooms.xml",
+  "sim_to_map": [
+    -0.655217579682441,
+    0.5995726506532514,
+    0.0015468254630878944
+  ],
+  "sha256": "1f99c6e69efd15e53458a8c3e32d1c9d6888dd2aea953e8b67a9164d975f7b25"
+}

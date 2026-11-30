@@ -323,26 +323,29 @@ class FixedScanRoute:
         while self.index < len(self.waypoints):
             point = self.waypoints[self.index]
             distance = math.hypot(point["x"] - x, point["y"] - y)
-            returning = self.index == len(self.waypoints) - 1 and 'finish_yaw_deg' in self.route
-            if distance >= .09 and not (returning and self._final_heading_since is not None):
+            heading = point.get('look_yaw_deg')
+            if self.index == len(self.waypoints) - 1:
+                heading = self.route.get('finish_yaw_deg', heading)
+            if distance >= .09 and self._final_heading_since is None:
                 break
-            if returning:
+            if heading is not None:
                 now = self._now()
                 if self._final_heading_since is None:
                     self._final_heading_since = now
-                error = math.remainder(math.radians(self.route['finish_yaw_deg']) - yaw, 2 * math.pi)
+                error = math.remainder(math.radians(heading) - yaw, 2 * math.pi)
                 if abs(error) > .05:
                     self.still_since = None
                     if now - self._final_heading_since > 120:
-                        self.stop("Tuyến quét dừng: RB chưa quay về hướng ban đầu")
+                        self.stop("Tuyến quét dừng: RB chưa quay tới hướng quan sát")
                         return self.status
                     self.backend.command_drive(0., max(-SCAN_ANGULAR_SPEED, min(SCAN_ANGULAR_SPEED, error)))
-                    return self._progress("Quay thân về hướng quét ban đầu")
+                    return self._progress("Quay thân về hướng quan sát")
                 self.backend.send("STOP")
                 if self.still_since is None:
                     self.still_since = now
                 if now - self.still_since < 2:
-                    return self._progress("Giữ hướng ban đầu để cuVSLAM quan sát lại")
+                    return self._progress("Giữ hướng để quét ToF")
+                self._final_heading_since = self.still_since = None
             if point.get("scan"):
                 self.backend.send("STOP")
                 self.phase = "settle_base"

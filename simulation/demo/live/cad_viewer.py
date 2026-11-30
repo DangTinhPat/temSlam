@@ -22,6 +22,7 @@ import sys
 import mujoco
 import mujoco.viewer
 import numpy as np
+from backend import apply_door_npcs
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "model/assets"
@@ -54,6 +55,7 @@ class RbModel:
         model_path = Path(model_path).resolve()
         spec = mujoco.MjSpec.from_file(str(model_path))
         world_geoms = {geom.name for geom in spec.worldbody.geoms}
+        world_geoms.update(geom.name for geom in spec.geoms if geom.name.startswith("npc_"))
         self.house_scene = any(name.startswith(("house_visual_", "env_")) for name in world_geoms)
         self.meshes = (meshes and PARTS.is_dir()
                        and (PARTS / "left_thigh.stl").is_file())
@@ -186,6 +188,7 @@ class RbModel:
             if joint >= 0:
                 address = self.model.jnt_qposadr[joint]
                 q[address] = float(values.get(key, q[address]))
+        apply_door_npcs(self.model, self.data, values)
         mujoco.mj_forward(self.model, self.data)
         if self.meshes:
             self._linkage()

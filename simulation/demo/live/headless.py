@@ -27,9 +27,12 @@ def main():
     parser.add_argument('--manual', action='store_true', help='Drive with a keyboard control window')
     parser.add_argument('--record-rgbd', action='store_true',
                         help='Record the RGB-D frames submitted to the tracker for replay')
+    parser.add_argument('--tof-only', action='store_true', help='Capture raw ToF and wheel/IMU without RGB-D workers')
     parser.add_argument('--preview', action='store_true',
                         help='Accept a completed demo when the loop closure check fails')
     args = parser.parse_args()
+    if args.tof_only and (args.manual or args.record_rgbd):
+        parser.error('--tof-only captures a fixed route without RGB-D')
     args.gui = args.gui or args.manual
     route_path = args.route.resolve()
     route_spec = json.loads(route_path.read_text())
@@ -43,6 +46,8 @@ def main():
                       RB1_SIM_SPEED_FACTOR=str(args.speed_factor),
                       RB1_SIM_PORT='37685', RB1_SIM_IMU_UNIT='648',
                       RB1_SIM_MODEL=str(model_path))
+    if args.tof_only:
+        os.environ.update(RB1_LIVE_SLAM='0', RB1_CAPTURE_SYNC='1')
     backend = NativeBackend(root=ROOT)
     route = FixedScanRoute(backend, route_path)
     begin = time.monotonic()
@@ -51,7 +56,8 @@ def main():
     success = False
     manual = None
     result = {'speed_factor': args.speed_factor, 'headless': not args.gui, 'route': str(route_path),
-              'waypoints': len(route.waypoints),'pose_policy':'cuvslam','manual':args.manual}
+              'waypoints': len(route.waypoints),'pose_policy':'tof_capture' if args.tof_only else 'cuvslam',
+              'manual':args.manual}
     shutdown_signals=(signal.SIGINT,signal.SIGTERM,signal.SIGHUP)
     previous_handlers={}
     def request_shutdown(signum,_frame):
@@ -79,7 +85,7 @@ def main():
             if not standup_sent and float(backend.view.get('t', 0)) >= 9:
                 backend.command_standup()
                 standup_sent = True
-            failure = backend.live_scan.failure_reason()
+            failure = backend.live_scan.failure_reason() if backend.live_scan else None
             if failure:
                 raise RuntimeError(failure)
             if fields.get('mode') in ('Fault', 'Fallen', 'EmergencyStop'):
@@ -91,7 +97,7 @@ def main():
                 lowered = True
             elif (manual is None and settled and lowered and not started and
                   abs(float(backend.view.get('body_height', '0'))-.14305) < .005 and
-                  fields.get('drive_ready') == '1' and backend.live_scan.ready()):
+                  fields.get('drive_ready') == '1' and (args.tof_only or backend.live_scan.ready())):
                 if not route.start(True, False):
                     raise RuntimeError(route.status)
                 started = True
@@ -124,6 +130,8 @@ def main():
             time.sleep(.02)
         result.update(route_completed=not args.manual, status='Đã đóng điều khiển tay' if args.manual else route.status, final_index=route.index,
                       sim_time_s=float(backend.view.get('t', 0)))
+        if args.tof_only:
+            result['success'] = True
     except Exception as exc:
         result.update(success=False, error=str(exc))
         raise
@@ -136,6 +144,8 @@ def main():
             result['wall_seconds'] = time.monotonic()-begin
             if backend.map_session:
                 (backend.map_session/'headless_result.json').write_text(json.dumps(result, indent=2)+'\n')
+    if args.tof_only:
+        return
     env = os.environ.copy()
     shutdown=json.loads((session/'slam_shutdown.json').read_text())
     if not shutdown['clean_stop']:

@@ -51,6 +51,7 @@ struct Options {
   bool realtime = false;
   double speed_factor = 0.0;  // paced simulated-time / wall-time ratio; 0 = unpaced
   bool capture_sync = false;
+  bool door_npcs = false;
   bool lqr_prediction = true;
   bool gyro_hip_lead = true;
   std::string control_spec;  // explicit simulation-only A/B tuning overrides
@@ -112,6 +113,7 @@ Options parseOptions(int argc, char** argv) {
       return argv[++i];
     };
     if (arg == "--capture-sync") out.capture_sync = true;
+    else if (arg == "--door-npcs") out.door_npcs = true;
     else if (arg == "--model") out.model = next();
     else if (arg == "--rate") out.physics_hz = number(next(), "--rate");
     else if (arg == "--sensor-rate") out.sensor_hz = number(next(), "--sensor-rate");
@@ -589,8 +591,20 @@ class RbV3Runner {
         throw std::runtime_error("RB IMU must measure acceleration/gyro at its site");
     }
     const bool articulated_head = head_qpos_ >= 0;
+    int scene_bodies = 0;
+    for (std::size_t i = 0; i < door_npcs_.size(); ++i) {
+      const int body = mj_name2id(model_, mjOBJ_BODY, i == 0 ? "npc_west" : "npc_east");
+      if (body < 0) continue;
+      if (model_->body_mocapid[body] < 0 || model_->body_parentid[body] != 0 ||
+          model_->body_mass[body] != 0.0)
+        throw std::runtime_error("Door NPCs must be massless world mocap bodies");
+      door_npcs_[i] = model_->body_mocapid[body];
+      ++scene_bodies;
+    }
+    if (options_.door_npcs && scene_bodies != 2)
+      throw std::runtime_error("--door-npcs requires both doorway NPC bodies");
     if (model_->nq != (articulated_head ? 14 : 13) || model_->nv != (articulated_head ? 13 : 12) ||
-        model_->nu != (articulated_head ? 7 : 6) || model_->nbody != (articulated_head ? 9 : 8) || (!options_.allow_model_mismatch &&
+        model_->nu != (articulated_head ? 7 : 6) || model_->nbody - scene_bodies != (articulated_head ? 9 : 8) || (!options_.allow_model_mismatch &&
           std::abs(mj_getTotalmass(model_) - geometry::total_mass_kg) > 1.0e-4))
       throw std::runtime_error("RB MJCF joint or mass contract mismatch");
   }
@@ -708,7 +722,12 @@ class RbV3Runner {
     }
     else if (op == "DRIVE") {
       float forward = 0.0F, yaw = 0.0F;
-      stream >> forward >> yaw;
+      if (!(stream >> forward >> yaw)) return;
+      double valid_for_s = 0.0;
+      stream >> std::ws;
+      if (!stream.eof() &&
+          (!(stream >> valid_for_s) || !std::isfinite(valid_for_s) || valid_for_s <= 0.0 || valid_for_s > 1.0))
+        return;
       if ((forward != 0.0F || yaw != 0.0F) &&
           (!physics_started_ || output_.state != RobotController::State::Balancing || estop_)) {
         std::cout << "DRIVE_REJECTED|reason=balance_not_ready" << std::endl;
@@ -717,6 +736,7 @@ class RbV3Runner {
       const float drive_max = static_cast<float>(options_.drive_max);
       command_.forward_m_s = std::clamp(std::isfinite(forward) ? forward : 0.0F, -drive_max, drive_max);
       command_.yaw_rad_s = std::clamp(std::isfinite(yaw) ? yaw : 0.0F, -1.5F, 1.5F);
+      drive_expiry_s_ = valid_for_s > 0.0 ? sim_time_s_ + valid_for_s : 0.0;
     } else if (op == "HEAD") {
       double angle = 0.0;
       if (head_qpos_ >= 0 && (stream >> angle) && std::isfinite(angle)) {
@@ -786,6 +806,7 @@ class RbV3Runner {
     wheel_speed_reference_rad_s_.fill(0);
     start_pending_ = go_pending_ = standup_pending_ = standup_advance_pending_ = stood_up_ = false;
     command_ = {};
+    drive_expiry_s_ = 0.0;
     command_.height_m = spawn_pose.axle_below_hip_m;
     output_ = {};
     for (std::size_t i = 0; i < previous_leg_target_.size(); ++i) {
@@ -911,6 +932,10 @@ class RbV3Runner {
     cmd.go = go_pending_;
     go_pending_ = false;
     cmd.disable = disable_request_ || estop_;
+    if (drive_expiry_s_ > 0.0 && sim_time_s_ >= drive_expiry_s_) {
+      command_.forward_m_s = command_.yaw_rad_s = 0.0F;
+      drive_expiry_s_ = 0.0;
+    }
     cmd.forward_m_s = enable_request_ && !cmd.disable ? command_.forward_m_s : 0.0F;
     cmd.yaw_rad_s = enable_request_ && !cmd.disable ? command_.yaw_rad_s : 0.0F;
     cmd.height_m = command_.height_m;
@@ -1074,6 +1099,28 @@ class RbV3Runner {
     if (head_actuator_ >= 0) data_->ctrl[head_actuator_] = head_target_;
     // A controller stop cannot suspend gravity or contact dynamics.
     data_->xfrc_applied[6 * body_id_] = sim_time_s_ < push_until_s_ ? push_force_n_ : 0.0F;
+    if (options_.door_npcs) {
+      for (std::size_t i = 0; i < door_npcs_.size(); ++i) {
+        mjtNum* npc = data_->mocap_pos + 3 * door_npcs_[i];
+        // Cross the approach inside the side room, clear of the partition.
+        const double lane_x = i == 0 ? -3.2 : 3.2;
+        const double door_y = i == 0 ? -.75 : .75;
+        const double goal_y = door_y + .95 * std::cos(.35 * sim_time_s_ + 2.0 * i);
+        const bool on_lane = npc[0] == lane_x;
+        const double next_y = on_lane
+            ? npc[1] + std::clamp(goal_y - npc[1], -.34 * dt, .34 * dt) : goal_y;
+        const double delta_x = lane_x - data_->qpos[0];
+        const double delta_y = next_y - data_->qpos[1];
+        // A scripted pedestrian yields rather than walking into a stopped robot.
+        const double current_y = npc[1] - data_->qpos[1];
+        const bool same_side = delta_y * current_y >= 0.;
+        if (on_lane && std::abs(delta_x) < .33 &&
+            (!same_side || (std::abs(delta_y) < .42 && std::abs(delta_y) < std::abs(current_y))))
+          continue;
+        npc[0] = lane_x;
+        npc[1] = next_y;
+      }
+    }
     if (physics_started_) mj_step(model_, data_);
     sim_time_s_ += dt;
     if (sim_time_s_ >= next_telemetry_s_) {
@@ -1276,7 +1323,15 @@ class RbV3Runner {
               << "|rh=" << data_->qpos[joints_[3].qpos]
               << "|rk=" << data_->qpos[joints_[4].qpos]
               << "|rw=" << data_->qpos[joints_[5].qpos]
-              << "|hj=" << (head_qpos_ >= 0 ? data_->qpos[head_qpos_] : 0.0) << std::endl;
+              << "|hj=" << (head_qpos_ >= 0 ? data_->qpos[head_qpos_] : 0.0);
+    if (options_.door_npcs) {
+      for (std::size_t i = 0; i < door_npcs_.size(); ++i) {
+        const char* name = i == 0 ? "npc_west" : "npc_east";
+        const mjtNum* npc = data_->mocap_pos + 3 * door_npcs_[i];
+        std::cout << '|' << name << "_x=" << npc[0] << '|' << name << "_y=" << npc[1];
+      }
+    }
+    std::cout << std::endl;
   }
 
   TofSensor mapping_sensor_{1};
@@ -1325,12 +1380,14 @@ class RbV3Runner {
   std::array<float, 2> standup_ff_rate_{}, standup_ff_prev_{};  // [hip, knee] common path rate (POS stand-up feed-forward)
   int accel_sensor_ = -1, gyro_sensor_ = -1, body_id_ = -1;
   int left_wheel_body_ = -1, right_wheel_body_ = -1;
+  std::array<int, 2> door_npcs_{{-1, -1}};
   int head_joint_ = -1, head_qpos_ = -1, head_actuator_ = -1;
   double head_target_ = 0.0;
   std::uint64_t socket_port_ = 0;
   int socket_ = -1;
   double sim_time_s_ = 0.0, next_control_s_ = 0.0, next_telemetry_s_ = 0.0,
          next_state_s_ = 0.0;
+  double drive_expiry_s_ = 0.0;
   bool enable_request_ = false, disable_request_ = false, estop_ = false;
   std::size_t next_scheduled_ = 0;
   int last_jump_phase_ = 0;

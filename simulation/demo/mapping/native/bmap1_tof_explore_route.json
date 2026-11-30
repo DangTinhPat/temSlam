@@ -1,0 +1,100 @@
+{
+  "start_xy_m": [
+    0.8,
+    -0.6
+  ],
+  "clearance_radius_m": 0.25,
+  "route_length_m": 33.429,
+  "finish_yaw_deg": 144,
+  "scene": "simulation/scenarios/bmap1_demo_fixed_camera.xml",
+  "route_style": "Perimeter and inner pass around the fixed bmap1 sofa",
+  "waypoints": [
+    {
+      "x": 0.8,
+      "y": -0.6,
+      "speed_m_s": 0.08
+    },
+    {
+      "x": 0.25,
+      "y": -0.2,
+      "speed_m_s": 0.08
+    },
+    {
+      "x": 1.8,
+      "y": -1.35,
+      "speed_m_s": 0.08,
+      "reverse": true
+    },
+    {
+      "x": 1.9,
+      "y": -1.9,
+      "speed_m_s": 0.08
+    },
+    {
+      "x": -1.9,
+      "y": -1.9,
+      "speed_m_s": 0.08
+    },
+    {
+      "x": -1.9,
+      "y": 1.9,
+      "speed_m_s": 0.08
+    },
+    {
+      "x": 1.9,
+      "y": 1.9,
+      "speed_m_s": 0.08
+    },
+    {
+      "x": 1.9,
+      "y": -0.6,
+      "speed_m_s": 0.08
+    },
+    {
+      "x": 1.45,
+      "y": -1.05,
+      "speed_m_s": 0.12
+    },
+    {
+      "x": -2.0,
+      "y": -1.05,
+      "speed_m_s": 0.12
+    },
+    {
+      "x": -2.0,
+      "y": 1.94,
+      "speed_m_s": 0.12
+    },
+    {
+      "x": 0.58,
+      "y": 1.94,
+      "speed_m_s": 0.12
+    },
+    {
+      "x": 0.58,
+      "y": -0.82,
+      "speed_m_s": 0.12
+    },
+    {
+      "x": 1.65,
+      "y": -1.25,
+      "speed_m_s": 0.12
+    },
+    {
+      "x": 1.8,
+      "y": -1.35,
+      "speed_m_s": 0.08
+    },
+    {
+      "x": 0.25,
+      "y": -0.2,
+      "speed_m_s": 0.08
+    },
+    {
+      "x": 0.8,
+      "y": -0.6,
+      "speed_m_s": 0.08,
+      "reverse": true
+    }
+  ]
+}
