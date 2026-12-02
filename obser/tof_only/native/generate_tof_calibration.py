@@ -2,7 +2,7 @@
 import pathlib
 import sys
 import yaml
-root = pathlib.Path(__file__).resolve().parents[4]
+root = pathlib.Path(__file__).resolve().parents[3]
 c = yaml.safe_load((root / 'simulation/demo/config/tof.yaml').read_text())['sensor']
 p = c['position_body_m']; axes = c['xyaxes_body']; n = c['noise']
 out = pathlib.Path(sys.argv[1]); out.parent.mkdir(parents=True, exist_ok=True)

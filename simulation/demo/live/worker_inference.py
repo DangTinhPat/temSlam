@@ -13,7 +13,7 @@ from ground_segmentation import GroundSegmenter
 def inference(session):
     from sensors import Sensors
     from vslam.localization import odom_body,rigid
-    from obser.fusion import Fusion
+    from obser.cam_tof.fusion import Fusion
 
     ground=GroundSegmenter()
     status(session,'infer','Đang nạp DELTAR trên GPU')

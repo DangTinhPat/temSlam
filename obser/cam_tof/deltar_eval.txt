@@ -1,5 +1,5 @@
---data_path_eval obser/deltar/data/demo
---filenames_file_eval obser/deltar/data/demo/data.json
+--data_path_eval obser/cam_tof/deltar/data/demo
+--filenames_file_eval obser/cam_tof/deltar/data/demo/data.json
 --input_height 480
 --input_width 640
 --max_depth 10
@@ -8,5 +8,5 @@
 --min_depth_eval 0.001
 --max_depth_eval 10
 --zone_sample_num 16
---weight_path obser/deltar/weights/nyu.pt
+--weight_path obser/cam_tof/deltar/weights/nyu.pt
 --save_dir datasets/processed/scan3d_fusion/pretrained_demo

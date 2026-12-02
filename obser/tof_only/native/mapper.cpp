@@ -12,7 +12,7 @@
 #include <unordered_map>
 #include <vector>
 #include "tof_calibration.hpp"
-#include "../odometry/wheel_imu.hpp"
+#include "../../../simulation/demo/mapping/odometry/wheel_imu.hpp"
 namespace fs=std::filesystem;
 constexpr double RES=.025,ORIGIN=-6.4;
 constexpr int W=static_cast<int>(12.8/RES),H=W,Z=static_cast<int>(.8/RES);

@@ -39,10 +39,12 @@ def apply_door_npcs(model, data, view):
 class NativeBackend:
     """Slow UI client; the native child owns the kHz control loop."""
 
-    def __init__(self, root: Optional[Path] = None, rate_hz: int = 3000, start_key: str = "home"):
+    def __init__(self, root: Optional[Path] = None, rate_hz: int = 3000, start_key: str = "home",
+                 *, lidar_2d: bool = False):
         self.root = Path(root or workspace_root())
         self.rate_hz = int(rate_hz)
         self.start_key = start_key
+        self.lidar_2d = lidar_2d
         self.process: Optional[subprocess.Popen[str]] = None
         self.lines: queue.Queue[str] = queue.Queue(maxsize=256)
         self.telemetry: Dict[str, str] = {}
@@ -53,6 +55,7 @@ class NativeBackend:
         self.view: Dict[str, str] = {}
         self.view_received_monotonic_s = 0.0
         self.tof_sample = None
+        self.lidar_sample = None
         self.log = deque(maxlen=200)
         self._reader: Optional[threading.Thread] = None
         self._lock = threading.Lock()
@@ -106,6 +109,7 @@ class NativeBackend:
             self._command_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             self._ready.clear()
             self.tof_sample = None
+            self.lidar_sample = None
             command = [str(runner), "--model", str(model), "--rate", str(self.rate_hz),
                        "--command-port", str(self._command_port)]
             speed_factor = os.environ.get("RB1_SIM_SPEED_FACTOR")
@@ -114,6 +118,8 @@ class NativeBackend:
             command += ["--start-key", self.start_key]
             if os.environ.get("RB1_LIVE_SLAM") == "1" or os.environ.get("RB1_CAPTURE_SYNC") == "1":
                 command += ["--capture-sync"]
+            if self.lidar_2d:
+                command += ["--lidar-2d"]
             # RB1_SIM_NOISE=<scale>: synthetic sensor noise (the runner default is none: a noiseless robot sits
             # unnaturally still).
             if os.environ.get("RB1_SIM_NOISE"):
@@ -129,6 +135,10 @@ class NativeBackend:
             if os.environ.get("RB1_SIM_ARGS"):
                 import shlex
                 command += shlex.split(os.environ["RB1_SIM_ARGS"])
+            sensor = "lidar-2d" if self.lidar_2d else "tof"
+            self.map_session = self.root / "datasets/raw" / (
+                sensor + datetime.datetime.now().strftime("-%Y%m%d-%H%M%S-%f"))
+            self.map_session.mkdir(parents=True, exist_ok=False)
             self.process = subprocess.Popen(
                 command,
                 cwd=self.root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -138,7 +148,8 @@ class NativeBackend:
             try:
                 if not self._ready.wait(timeout=2.0):
                     raise RuntimeError("native runner did not open command transport")
-                self._open_map_view()
+                if not self.lidar_2d:
+                    self._open_map_view()
                 if os.environ.get("RB1_LIVE_SLAM") == "1":
                     sys.path.insert(0, str(self.root / "simulation/demo/live"))
                     from session import LiveSession
@@ -173,9 +184,6 @@ class NativeBackend:
         executable = self.runner_path().parent / "rb_tof_mapper"
         if not executable.is_file():
             raise RuntimeError("Native ToF mapper missing; rebuild rb1_sim")
-        self.map_session = self.root / "datasets/raw" / (
-            "tof-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
-        self.map_session.mkdir(parents=True, exist_ok=True)
         viewer_env = os.environ.copy()
         viewer_env.pop("PYTHONPATH", None)
         self._map_process = subprocess.Popen(
@@ -275,6 +283,12 @@ class NativeBackend:
         if process is None or process.stdout is None:
             return
         for line in process.stdout:
+            if self.lidar_2d and line.startswith(("LIDAR2D ", "LIDAR2D_CONFIG ", "MAPRESET")):
+                if not line.startswith("LIDAR2D_CONFIG "):
+                    self.lidar_sample = line if line.startswith("LIDAR2D ") else None
+                with (self.map_session / "lidar.log").open("a") as stream:
+                    stream.write(line)
+                continue
             if line.startswith("CAPTURE|"):
                 if self.map_session is not None and self.map_session.is_dir():
                     packet = self._parse(line.strip())

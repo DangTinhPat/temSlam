@@ -10,40 +10,47 @@ SOFT_MARGIN_M = .18
 
 
 class NavigationGrid:
-    def __init__(self, cells, origin_xy, resolution, clearance_m=.25):
+    def __init__(self, cells, origin_xy, resolution, clearance_m=.25, *, soft_margin_m=SOFT_MARGIN_M):
         cells, origin = np.asarray(cells), np.asarray(origin_xy, dtype=float)
         if (cells.ndim != 2 or not cells.size or not np.isin(cells, [FREE, OCCUPIED, UNKNOWN]).all()
                 or origin.shape != (2,) or not np.isfinite(origin).all()
                 or not np.isfinite(resolution) or resolution <= 0
-                or not np.isfinite(clearance_m) or clearance_m < 0):
+                or not np.isfinite(clearance_m) or clearance_m < 0
+                or not np.isfinite(soft_margin_m) or soft_margin_m <= 0):
             raise ValueError('Invalid navigation grid geometry or cell states')
         self.cells, self.origin = cells.astype(np.int8, copy=True), origin.copy()
         self.resolution, self.clearance_m = float(resolution), float(clearance_m)
-        radius = int(np.ceil(clearance_m/resolution))+1
+        self.soft_margin_m = float(soft_margin_m)
+        forbidden = self.cells != FREE
+        # Subdivide cells to limit raster padding without shrinking the safety clearance.
+        subdivisions = 3
+        self.collision_resolution = self.resolution/subdivisions
+        fine = forbidden.repeat(subdivisions, axis=0).repeat(subdivisions, axis=1)
+        radius = int(np.ceil(clearance_m/self.collision_resolution))+1
         y, x = np.mgrid[-radius:radius+1, -radius:radius+1]
         # Inflate entire cell squares, so exact endpoint positions remain safe.
-        self.footprint = (np.hypot(np.maximum(abs(x)-1, 0), np.maximum(abs(y)-1, 0))
-                          * resolution <= clearance_m+1e-12) if clearance_m else x*x+y*y == 0
-        forbidden = self.cells != FREE
-        self.blocked = binary_dilation(forbidden, self.footprint, border_value=1)
-        self.costs = self.soft_cost(distance_transform_edt(np.pad(~forbidden, 1))[1:-1, 1:-1])
-        self.costs[self.blocked] = 99
+        footprint = (np.hypot(np.maximum(abs(x)-1, 0), np.maximum(abs(y)-1, 0))
+                     * self.collision_resolution <= clearance_m+1e-12) if clearance_m else x*x+y*y == 0
+        self.collision_mask = binary_dilation(fine, footprint, border_value=1)
+        middle = subdivisions//2
+        self.blocked = self.collision_mask[middle::subdivisions, middle::subdivisions]
+        self.costs = self.inflation_cost(distance_transform_edt(np.pad(~forbidden, 1))[1:-1, 1:-1])
         self.costs[self.cells == OCCUPIED] = 100
         self.costs[self.cells == UNKNOWN] = -1
-        for array in (self.cells, self.origin, self.blocked, self.costs, self.footprint):
+        for array in (self.cells, self.origin, self.blocked, self.costs, self.collision_mask):
             array.flags.writeable = False
 
-    def soft_cost(self, distance_cells):
+    def inflation_cost(self, distance_cells):
+        # Collision checks use blocked separately, leaving a graded cost even inside the footprint.
         distance = distance_cells*self.resolution
-        ramp = (self.clearance_m+SOFT_MARGIN_M-distance)/SOFT_MARGIN_M
-        return np.rint(75*np.clip(ramp, 0., 1.)).astype(np.int8)
+        radius = self.clearance_m+self.soft_margin_m
+        return np.rint(99*np.maximum(1. - distance/radius, 0.)).astype(np.int8)
 
     def local_costs(self, window, observed):
         """Combine live endpoints with the global costs before cropping the view."""
         if not observed.any():
             return self.costs[window]
-        extra = self.soft_cost(distance_transform_edt(~observed))
-        extra[binary_dilation(observed, self.footprint)] = 99
+        extra = self.inflation_cost(distance_transform_edt(~observed))
         extra[observed] = 100
         # Unknown stays blocked even when a nearby live obstacle adds inflation.
         base, dynamic = self.costs[window], extra[window]
@@ -66,12 +73,12 @@ class NavigationGrid:
         a, b = np.asarray(a_xy, dtype=float), np.asarray(b_xy, dtype=float)
         if a.shape != (2,) or b.shape != (2,) or not np.isfinite([a, b]).all():
             return False
-        a, b = (a-self.origin)/self.resolution, (b-self.origin)/self.resolution
-        if np.any(np.minimum(a, b) <= 0) or np.any(np.maximum(a, b) >= self.cells.shape[::-1]):
+        a, b = (a-self.origin)/self.collision_resolution, (b-self.origin)/self.collision_resolution
+        if np.any(np.minimum(a, b) <= 0) or np.any(np.maximum(a, b) >= self.collision_mask.shape[::-1]):
             return False
         lo = np.maximum(np.floor(np.minimum(a, b)).astype(int)-1, 0)
-        hi = np.minimum(np.floor(np.maximum(a, b)).astype(int)+2, self.cells.shape[::-1])
-        rows, cols = np.nonzero(self.blocked[lo[1]:hi[1], lo[0]:hi[0]])
+        hi = np.minimum(np.floor(np.maximum(a, b)).astype(int)+2, self.collision_mask.shape[::-1])
+        rows, cols = np.nonzero(self.collision_mask[lo[1]:hi[1], lo[0]:hi[0]])
         if not len(rows):
             return True
         lower = np.column_stack((cols+lo[0], rows+lo[1]))

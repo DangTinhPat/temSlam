@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from surface import triangulate
+from obser.tof_only.surface import triangulate
 
 
 class SurfaceTests(unittest.TestCase):
@@ -22,7 +22,7 @@ class SurfaceTests(unittest.TestCase):
 
 class PatchSurfaceTests(unittest.TestCase):
     def test_sparse_rows_are_linked_but_observed_opening_is_preserved(self):
-        from surface import patch_mesh
+        from obser.tof_only.surface import patch_mesh
         u, v = np.meshgrid(np.arange(0., .73, .04), np.arange(.10, .61, .12))
         points = np.column_stack((u.ravel(), np.zeros(u.size), v.ravel()))
         points = points[(points[:, 0] <= .24) | (points[:, 0] >= .44)]
@@ -43,7 +43,7 @@ class PatchSurfaceTests(unittest.TestCase):
         self.assertLess(np.max(abs(xyz[:, 1])), 1e-8)
 
     def test_wall_fit_joins_height_rows_without_consuming_a_seat_surface(self):
-        from surface import fit_wall
+        from obser.tof_only.surface import fit_wall
         along, height = np.meshgrid(np.arange(0., 2.4, .06), [.12, .25, .38, .51])
         wall = np.column_stack((along.ravel(), .014*np.sin(height.ravel()*12), height.ravel()))
         x, y = np.meshgrid(np.arange(.38, .95, .05), np.arange(.24, .62, .05))
@@ -56,7 +56,7 @@ class PatchSurfaceTests(unittest.TestCase):
         np.testing.assert_equal(axes[:, 2], [0., 0., 1.])
 
     def test_seat_and_short_upright_face_use_distinct_patches(self):
-        from surface import patch_mesh
+        from obser.tof_only.surface import patch_mesh
         u, z = np.meshgrid(np.arange(0., .97, .04), [.12, .24, .36, .48])
         side = np.column_stack((u.ravel(), .012*np.sin(z.ravel()*15), z.ravel()))
         x, y = np.meshgrid(np.arange(.18, .81, .04), np.arange(.10, .46, .04))
@@ -73,7 +73,7 @@ class PatchSurfaceTests(unittest.TestCase):
         np.testing.assert_allclose(top[:, :, 2], .34, atol=.01)
 
     def test_surface_support_requires_returns_inside_the_face(self):
-        from surface import observed_faces
+        from obser.tof_only.surface import observed_faces
         triangle = np.array([[0., 0., 0.], [.16, 0., 0.], [0., .16, 0.]])
         triangles = np.stack((triangle, triangle + [1., 0., 0.], triangle + [2., 0., 0.]))
         positions = np.array([[1/3, 1/3, 1/3], [.6, .2, .2], [.2, .6, .2], [.2, .2, .6]]) @ triangle
@@ -84,7 +84,7 @@ class PatchSurfaceTests(unittest.TestCase):
                                       [False, False, False])
 
     def test_observation_winding_follows_sensor_side_for_both_surfaces(self):
-        from surface import face_observations
+        from obser.tof_only.surface import face_observations
         first = np.array([[0., 0., 0.], [.16, 0., 0.], [0., .16, 0.]])
         triangles = np.stack((first, first + [1., 0., 0.]))
         probes = np.array([[1/3, 1/3, 1/3], [.6, .2, .2], [.2, .6, .2], [.2, .2, .6]]) @ triangles
@@ -96,7 +96,7 @@ class PatchSurfaceTests(unittest.TestCase):
         self.assertGreater(facing[1], .9)
 
     def test_surface_smoothing_moves_noise_keeps_hole_boundary_and_face_indices(self):
-        from surface import smooth_surface
+        from obser.tof_only.surface import smooth_surface
         import trimesh
 
         x, y = np.meshgrid(np.arange(7)*.05, np.arange(7)*.05)
@@ -115,7 +115,7 @@ class PatchSurfaceTests(unittest.TestCase):
         self.assertLessEqual(np.linalg.norm(mesh.vertices-vertices,axis=1).max(), .012001)
 
     def test_fill_weight_expands_planar_links_and_respects_free_space(self):
-        from surface import patch_mesh
+        from obser.tof_only.surface import patch_mesh
         x, z = np.meshgrid(np.r_[np.arange(0., .241, .04), np.arange(.44, .721, .04)],
                            np.arange(.10, .61, .06))
         cloud = np.column_stack((x.ravel(), np.zeros(x.size), z.ravel()))

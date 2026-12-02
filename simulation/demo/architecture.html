@@ -104,7 +104,7 @@
     <header>
       <div class="eyebrow">temSlam · kiến trúc hệ thống</div>
       <h1>Từ RGB + ToF fusion đến bản đồ SLAM 3D</h1>
-      <p class="lede">Luồng hiện hành tách việc suy ra chiều sâu, ước lượng pose và tích lũy hình học thành các khối riêng. Depth đã fusion cùng pose ước lượng đi vào TSDF để tạo mesh; RViz chỉ nhận dữ liệu để hiển thị.</p>
+      <p class="lede">Luồng RGB + ToF tách việc suy ra chiều sâu, ước lượng pose và tích lũy hình học thành các khối riêng. Depth đã fusion cùng pose ước lượng đi vào TSDF để tạo mesh; RViz chỉ nhận dữ liệu để hiển thị.</p>
       <div class="meta" aria-label="Tóm tắt cấu hình">
         <span class="pill">RGB 640 × 480</span>
         <span class="pill">ToF 8 × 8</span>
@@ -248,6 +248,9 @@
       <div class="refs">
         <a href="live/headless.py">Điều phối phiên headless</a>
         <a href="live/worker_inference.py">Worker DELTAR/fusion</a>
+        <a href="../../obser/cam_tof/fusion.py">RGB + ToF trong obser/cam_tof</a>
+        <a href="../../obser/tof_only/replay.py">Scan matching và pose graph trong obser/tof_only</a>
+        <a href="../../obser/lidar_2d/replay.py">SLAM 2D từ LiDAR 360°</a>
         <a href="live/worker_tracking.py">Worker tracking/keyframe</a>
         <a href="../../vslam/tracker.py">Adapter cuVSLAM RGB-D</a>
         <a href="../../vslam/localization.py">Pose wheel/IMU</a>

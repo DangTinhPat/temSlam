@@ -313,8 +313,7 @@ if __name__ == '__main__':
                         help='Extend planar interpolation without increasing the measured-face edge limit')
     parser.add_argument('--min-component-area', type=float, default=0., metavar='SQUARE_METRES',
                         help='Drop disconnected pieces of the main output smaller than this area')
-    parser.add_argument('--scene', type=Path, default=Path(__file__).resolve().parents[3] /
-                        'scenarios/bmap1_demo_fixed_camera.xml')
+    parser.add_argument('--scene', type=Path, help='Override the session calibration or demo scene')
     parser.add_argument('--10hz', dest='ten_hz', action='store_true', help='Use the same 10 Hz selection as replay')
     args = parser.parse_args()
     if bool(args.session) != bool(args.trajectory):
@@ -330,7 +329,9 @@ if __name__ == '__main__':
         parser.error('Expected a finite, nonnegative area limit')
     evidence = None
     if args.session:
-        from replay import aligned_rays
-        evidence = aligned_rays(args.session, args.trajectory, args.scene, ten_hz=args.ten_hz)
+        from .geometry import session_geometry
+        from .replay import aligned_rays
+        scene = session_geometry(args.session, args.scene)
+        evidence = aligned_rays(args.session, args.trajectory, scene, ten_hz=args.ten_hz)
     build(args.cloud, args.output, limit, evidence, interpolated=args.interpolated, smooth=args.smooth,
           min_component_area=args.min_component_area, fill=args.fill)

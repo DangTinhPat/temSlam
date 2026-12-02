@@ -15,7 +15,9 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.executors import ExternalShutdownException
 from visualization_msgs.msg import Marker
 
-from replay import grid_values, integrate_grid, occupancy_grid, project_scan, solve_scans, tof_geometry, transform
+from ..planar_slam import grid_values, integrate_grid, occupancy_grid, solve_scans, transform
+from .geometry import session_geometry, tof_geometry
+from .replay import project_scan
 
 
 def optimize_preview(stamps, poses, scans, origins):
@@ -41,9 +43,7 @@ def complete_lines(stream):
 
 
 def display(session, result=None):
-    root = Path(__file__).resolve().parents[4]
-    route = json.loads((session/'scan_route.json').read_text())
-    mount, rays = tof_geometry(root / route['scene'])
+    mount, rays = tof_geometry(session_geometry(session))
     resolution = .05
     origin = np.array([-6.4, -6.4])
     occupied = np.zeros((256, 256), dtype=np.int32)

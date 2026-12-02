@@ -1,1 +1,1 @@
-"""RGB and ToF observation fusion."""
+"""RGB + ToF, ToF-only and LiDAR observation pipelines."""

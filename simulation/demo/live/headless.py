@@ -1,4 +1,4 @@
-"""Run a fixed RGB-D scan without windows, then export its fusion-only mesh."""
+"""Run a fixed scan route in MuJoCo using RGB-D, ToF or 2D LiDAR."""
 import argparse
 import fcntl
 import json
@@ -23,40 +23,44 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--route', type=Path, default=ROOT/'simulation/demo/mapping/native/bmap1_demo_fixed_camera_route.json')
     parser.add_argument('--speed-factor', type=int, default=1)
-    parser.add_argument('--gui', action='store_true', help='Show MuJoCo and live RViz')
+    parser.add_argument('--gui', action='store_true', help='Show MuJoCo, plus live RViz in RGB-D mode')
     parser.add_argument('--manual', action='store_true', help='Drive with a keyboard control window')
     parser.add_argument('--record-rgbd', action='store_true',
                         help='Record the RGB-D frames submitted to the tracker for replay')
-    parser.add_argument('--tof-only', action='store_true', help='Capture raw ToF and wheel/IMU without RGB-D workers')
+    capture = parser.add_mutually_exclusive_group()
+    capture.add_argument('--tof-only', action='store_true', help='Capture raw ToF and wheel/IMU without RGB-D workers')
+    capture.add_argument('--lidar-2d', action='store_true', help='Capture 360° LiDAR and wheel/IMU odometry')
     parser.add_argument('--preview', action='store_true',
                         help='Accept a completed demo when the loop closure check fails')
     args = parser.parse_args()
-    if args.tof_only and (args.manual or args.record_rgbd):
-        parser.error('--tof-only captures a fixed route without RGB-D')
+    range_only = args.tof_only or args.lidar_2d
+    if range_only and (args.manual or args.record_rgbd):
+        parser.error('--tof-only and --lidar-2d capture fixed routes without RGB-D')
     args.gui = args.gui or args.manual
     route_path = args.route.resolve()
     route_spec = json.loads(route_path.read_text())
     model_path = ROOT/route_spec['scene']
     if args.speed_factor < 1:
         parser.error('--speed-factor must be at least 1')
-    lock = open('/tmp/rb-live-slam.lock', 'w')
+    lock = open('/tmp/rb-lidar-2d.lock' if args.lidar_2d else '/tmp/rb-live-slam.lock', 'w')
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     os.environ.update(RB1_HEADLESS='0' if args.gui else '1', RB1_LIVE_SLAM='1',
                       RB1_RECORD_RGBD='1' if args.record_rgbd else '0',
                       RB1_SIM_SPEED_FACTOR=str(args.speed_factor),
-                      RB1_SIM_PORT='37685', RB1_SIM_IMU_UNIT='648',
+                      RB1_SIM_PORT='37686' if args.lidar_2d else '37685', RB1_SIM_IMU_UNIT='648',
                       RB1_SIM_MODEL=str(model_path))
-    if args.tof_only:
+    if range_only:
         os.environ.update(RB1_LIVE_SLAM='0', RB1_CAPTURE_SYNC='1')
-    backend = NativeBackend(root=ROOT)
+    backend = NativeBackend(root=ROOT, lidar_2d=args.lidar_2d)
     route = FixedScanRoute(backend, route_path)
     begin = time.monotonic()
     started = lowered = standup_sent = False
     last_phase = None
     success = False
     manual = None
+    pose_policy = 'lidar_capture' if args.lidar_2d else 'tof_capture' if args.tof_only else 'cuvslam'
     result = {'speed_factor': args.speed_factor, 'headless': not args.gui, 'route': str(route_path),
-              'waypoints': len(route.waypoints),'pose_policy':'tof_capture' if args.tof_only else 'cuvslam',
+              'waypoints': len(route.waypoints), 'pose_policy': pose_policy,
               'manual':args.manual}
     shutdown_signals=(signal.SIGINT,signal.SIGTERM,signal.SIGHUP)
     previous_handlers={}
@@ -97,7 +101,7 @@ def main():
                 lowered = True
             elif (manual is None and settled and lowered and not started and
                   abs(float(backend.view.get('body_height', '0'))-.14305) < .005 and
-                  fields.get('drive_ready') == '1' and (args.tof_only or backend.live_scan.ready())):
+                  fields.get('drive_ready') == '1' and (range_only or backend.live_scan.ready())):
                 if not route.start(True, False):
                     raise RuntimeError(route.status)
                 started = True
@@ -130,7 +134,7 @@ def main():
             time.sleep(.02)
         result.update(route_completed=not args.manual, status='Đã đóng điều khiển tay' if args.manual else route.status, final_index=route.index,
                       sim_time_s=float(backend.view.get('t', 0)))
-        if args.tof_only:
+        if range_only:
             result['success'] = True
     except Exception as exc:
         result.update(success=False, error=str(exc))
@@ -144,7 +148,7 @@ def main():
             result['wall_seconds'] = time.monotonic()-begin
             if backend.map_session:
                 (backend.map_session/'headless_result.json').write_text(json.dumps(result, indent=2)+'\n')
-    if args.tof_only:
+    if range_only:
         return
     env = os.environ.copy()
     shutdown=json.loads((session/'slam_shutdown.json').read_text())

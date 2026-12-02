@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from contours import connect_corners, link_segments, repeated_cells
+from obser.tof_only.contours import connect_corners, link_segments, repeated_cells
 
 
 class ContourTests(unittest.TestCase):

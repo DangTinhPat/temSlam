@@ -8,7 +8,8 @@
 #include "rb1/control/RobotController.hpp"
 #include "SimActuatorBus.hpp"
 #include "Mpu6500Model.hpp"
-#include "../../simulation/demo/mapping/tof_only/tof_sensor.hpp"
+#include "../../obser/tof_only/native/tof_sensor.hpp"
+#include "../demo/mapping/odometry/wheel_imu.hpp"
 #include <iomanip>
 
 #include <algorithm>
@@ -46,11 +47,13 @@ struct Options {
   double wheel_delay_s = 0.050;
   double wheel_lag_s = 0.075;
   double sensor_noise = 0.0;  // scale of documented synthetic sensor standard deviations
+  double lidar_noise_std_m = .01;
   unsigned noise_seed = 1;
   bool allow_model_mismatch = false;  // explicit plant-only robustness experiments
   bool realtime = false;
   double speed_factor = 0.0;  // paced simulated-time / wall-time ratio; 0 = unpaced
   bool capture_sync = false;
+  bool lidar_2d = false;
   bool door_npcs = false;
   bool lqr_prediction = true;
   bool gyro_hip_lead = true;
@@ -113,6 +116,7 @@ Options parseOptions(int argc, char** argv) {
       return argv[++i];
     };
     if (arg == "--capture-sync") out.capture_sync = true;
+    else if (arg == "--lidar-2d") out.lidar_2d = true;
     else if (arg == "--door-npcs") out.door_npcs = true;
     else if (arg == "--model") out.model = next();
     else if (arg == "--rate") out.physics_hz = number(next(), "--rate");
@@ -121,6 +125,7 @@ Options parseOptions(int argc, char** argv) {
     else if (arg == "--wheel-delay") out.wheel_delay_s = number(next(), "--wheel-delay");
     else if (arg == "--wheel-lag") out.wheel_lag_s = number(next(), "--wheel-lag");
     else if (arg == "--sensor-noise") out.sensor_noise = number(next(), "--sensor-noise");
+    else if (arg == "--lidar-noise-std-m") out.lidar_noise_std_m = number(next(), "--lidar-noise-std-m");
     else if (arg == "--allow-model-mismatch") out.allow_model_mismatch = true;
     else if (arg == "--noise-seed") {
       const double value = number(next(), "--noise-seed");
@@ -209,6 +214,7 @@ Options parseOptions(int argc, char** argv) {
                    "[--command-port PORT] [--wheel-delay SEC] [--wheel-lag SEC] "
                    "[--wheel-torque 0..0.20] [--leg-actuator pos|delta_i] "
                    "[--sensor-noise SCALE] [--noise-seed UINT] [--allow-model-mismatch] "
+                   "[--lidar-2d] [--lidar-noise-std-m METRES] "
                    "[--state-hz HZ] [--control key=val,...] "
                    "[--no-lqr-prediction] [--virtual-hip-lead] [--at SEC:CMD] "
                    "[--realtime | --speed-factor X] [--run-for SEC]\n";
@@ -218,6 +224,8 @@ Options parseOptions(int argc, char** argv) {
   if (out.model.empty()) throw std::invalid_argument("--model is required");
   if (out.sensor_noise < 0 || out.sensor_noise > 10)
     throw std::invalid_argument("invalid --sensor-noise");
+  if (out.lidar_noise_std_m < 0.)
+    throw std::invalid_argument("invalid --lidar-noise-std-m");
   if (out.physics_hz < 1000.0 || out.physics_hz > 4000.0 ||
       out.sensor_hz <= 0.0 || out.sensor_hz > out.physics_hz || out.run_for_s < 0.0 ||
       out.speed_factor < 0.0 || (out.speed_factor > 0.0 && out.realtime) ||
@@ -233,6 +241,7 @@ class RbV3Runner {
   explicit RbV3Runner(Options options)
       : options_(std::move(options)), controller_(simulationControllerConfig(options_)) {
     noise_rng_.seed(options_.noise_seed);
+    lidar_noise_rng_.seed(options_.noise_seed ^ 0x4C494441U);
     if (options_.imu_model) {
       rb1::sim::Mpu6500Model::Params p{};
       p.noise_scale = static_cast<float>(options_.imu_noise_scale);
@@ -277,6 +286,9 @@ class RbV3Runner {
               << "|plant_mass_kg=" << mj_getTotalmass(model_)
               << "|sensor_noise=" << options_.sensor_noise << "|noise_seed=" << options_.noise_seed
               << std::endl;
+    if (options_.lidar_2d)
+      std::cout << "LIDAR2D_CONFIG noise_std_m=" << options_.lidar_noise_std_m
+                << " noise_seed=" << options_.noise_seed << std::endl;
   }
 
   ~RbV3Runner() {
@@ -297,7 +309,7 @@ class RbV3Runner {
             std::chrono::duration<double>(sim_time_s_ / speed));
         const auto now = Clock::now();
         // A stalled live capture must not repay wall time by bursting camera frames.
-        if (options_.capture_sync && now - deadline > std::chrono::duration<double>(tof::period / speed)) {
+        if (options_.capture_sync && now - deadline > std::chrono::duration<double>(mappingPeriod() / speed)) {
           wall_start += now - deadline;
           deadline = now;
         }
@@ -770,6 +782,7 @@ class RbV3Runner {
   void reset() {
     mapping_sensor_=TofSensor(options_.noise_seed);
     mapping_next_=0; mapping_yaw_=mapping_gyro_bias_=mapping_roll_=0;
+    lidar_odom_ = rb_odometry::WheelImu{};
     mapping_roll_zero_=mapping_home_roll_=mapping_home_still_s_=0;
     mapping_bias_samples_=0;mapping_wheel_seeded_=false;
     std::cout << "MAPRESET" << std::endl;
@@ -921,7 +934,7 @@ class RbV3Runner {
       in.legs_ready = in.legs_ready && std::abs(previous_leg_target_[i] + hipCadOffset(i) - q) < 0.08F;
     }
 
-    emitTofMapping(in, gyro, accel);
+    emitMapping(in, gyro, accel);
     RobotController::Command cmd{};
     cmd.start = start_pending_ && in.sensors_ok;
     if (cmd.start) start_pending_ = false;
@@ -1253,7 +1266,59 @@ class RbV3Runner {
            geometry::wheel_radius_m;
   }
 
-  void emitTofMapping(const RobotController::Input& in,
+  double mappingPeriod() const { return options_.lidar_2d ? .1 : tof::period; }
+
+  void emitLidarMapping() {
+    constexpr int beam_count = 360;
+    constexpr double max_range = 8.0, min_range = .05, height_above_axle = .23;
+    constexpr double angle_increment = 2.0 * 3.14159265358979323846 / beam_count;
+    const mjtNum* left = data_->xpos + 3 * left_wheel_body_;
+    const mjtNum* right = data_->xpos + 3 * right_wheel_body_;
+    // The simulated scanner is level, directly above the axle midpoint.
+    const mjtNum origin[3] = {.5 * (left[0] + right[0]), .5 * (left[1] + right[1]),
+                             .5 * (left[2] + right[2]) + height_above_axle};
+    const mjtNum* body_axes = data_->xmat + 9 * body_id_;
+    const double yaw = std::atan2(body_axes[3], body_axes[0]);
+    std::array<mjtNum, 3 * beam_count> directions{};
+    std::array<mjtNum, beam_count> ranges{};
+    std::array<int, beam_count> geoms{};
+    for (int i = 0; i < beam_count; ++i) {
+      const double angle = yaw + i * angle_increment;
+      directions[3*i] = std::cos(angle);
+      directions[3*i+1] = std::sin(angle);
+    }
+    // Mask the robot's entire subtree so articulated parts cannot occlude the scan.
+    std::vector<std::pair<int, int>> hidden;
+    for (int g = 0; g < model_->ngeom; ++g) {
+      int body = model_->geom_bodyid[g];
+      while (body > 0 && body != body_id_) body = model_->body_parentid[body];
+      if (body == body_id_) {
+        hidden.emplace_back(g, model_->geom_group[g]);
+        model_->geom_group[g] = 5;
+      }
+    }
+    const mjtByte groups[mjNGROUP] = {1, 1, 1, 1, 1, 0};
+    mj_multiRay(model_, data_, origin, directions.data(), groups, 1, body_id_,
+                geoms.data(), ranges.data(), nullptr, beam_count, max_range);
+    for (const auto& [geom, group] : hidden) model_->geom_group[geom] = group;
+
+    std::ostringstream line;
+    line << std::setprecision(12) << "LIDAR2D " << sim_time_s_ << ' ' << lidar_odom_.x
+         << ' ' << lidar_odom_.y << ' ' << lidar_odom_.yaw << ' ' << max_range;
+    for (double range : ranges) {
+      if (range < 0. || range >= max_range) range = -1.;
+      else if (range < min_range) range = 0.;
+      else if (options_.lidar_noise_std_m > 0.) {
+        range += options_.lidar_noise_std_m * lidar_noise_normal_(lidar_noise_rng_);
+        // A rejected measurement must not clear the ray as an out-of-range return.
+        if (range < min_range || range >= max_range) range = 0.;
+      }
+      line << ' ' << range;
+    }
+    std::cout << line.str() << std::endl;
+  }
+
+  void emitMapping(const RobotController::Input& in,
                       const std::array<float,3>& gyro, const std::array<float,3>& accel) {
     // Integrate measured gyro at the source sampling rate, not at GUI frame rate.
     const double dt=in.dt_s;
@@ -1289,8 +1354,7 @@ class RbV3Runner {
         std::abs(mapping_home_roll_)<=config.imu_home_zero_max_rad)
       mapping_roll_zero_=mapping_home_roll_;
     if(sim_time_s_<mapping_next_) return;
-    mapping_next_+=tof::period;
-    auto ranges=mapping_sensor_.sample(model_,data_);
+    mapping_next_+=mappingPeriod();
     const double pitch=in.pitch_rad-controller_.imuPitchOffset();
     const double roll=mapping_roll_-mapping_roll_zero_;
     double left=geometry::wheel_radius_m*(in.wheel_pos_rad[0]+pitch+in.hip_rad[0]+in.knee_rad[0]);
@@ -1300,6 +1364,14 @@ class RbV3Runner {
     const double ax=.5*(l.x_m+r.x_m), az=.5*(l.height_m+r.height_m);
     const bool valid=in.sensors_ok && output_.state==RobotController::State::Balancing &&
         std::abs(pitch)<.45 && std::abs(roll)<.15;
+    if (options_.lidar_2d) {
+      if (lidar_odom_.update(sim_time_s_, left, right, mapping_yaw_, geometry::axle_spacing_m, valid)) {
+        emitLidarMapping();
+        if (options_.capture_sync) emitView("CAPTURE");
+      }
+      return;
+    }
+    const auto ranges=mapping_sensor_.sample(model_,data_);
     std::ostringstream line;
     line<<std::setprecision(9)<<"TOFMAP "<<sim_time_s_<<' '<<valid<<' '<<left<<' '<<right<<' '
         <<mapping_yaw_<<' '<<pitch<<' '<<roll<<' '<<ax<<' '<<az<<' '
@@ -1335,6 +1407,7 @@ class RbV3Runner {
   }
 
   TofSensor mapping_sensor_{1};
+  rb_odometry::WheelImu lidar_odom_;
   double mapping_next_=0, mapping_yaw_=0, mapping_gyro_bias_=0, mapping_roll_=0;
   double mapping_roll_zero_=0, mapping_home_roll_=0, mapping_home_still_s_=0;
   double mapping_prev_wheel_yaw_=0;
@@ -1345,6 +1418,8 @@ class RbV3Runner {
   mjData* data_ = nullptr;
   RobotController controller_;
   std::mt19937 noise_rng_;
+  std::mt19937 lidar_noise_rng_;
+  std::normal_distribution<double> lidar_noise_normal_{0., 1.};
   rb1::sim::Mpu6500Model mpu_;
   bool estimator_gyro_dominant_ = false, estimator_mode_set_ = false;
   std::normal_distribution<float> noise_normal_{0.0F, 1.0F};

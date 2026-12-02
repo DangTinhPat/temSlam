@@ -4,7 +4,8 @@ from pathlib import Path
 
 import numpy as np
 
-from replay import aligned_rays
+from .geometry import session_geometry
+from .replay import aligned_rays
 
 
 def repeated_cells(points, frames, cell):
@@ -124,12 +125,12 @@ if __name__ == '__main__':
     parser.add_argument('session', type=Path)
     parser.add_argument('trajectory', type=Path)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--scene', type=Path, default=Path(__file__).resolve().parents[3] /
-                        'scenarios/bmap1_demo_fixed_camera.xml')
+    parser.add_argument('--scene', type=Path, help='Override the session calibration or demo scene')
     parser.add_argument('--height', type=float, nargs=2, default=(.10, .65), metavar=('LOW_M', 'HIGH_M'))
     parser.add_argument('--max-gap', type=float, default=.16, metavar='METRES')
     parser.add_argument('--10hz', dest='ten_hz', action='store_true', help='Use the same 10 Hz selection as replay')
     args = parser.parse_args()
     if not (0 <= args.height[0] < args.height[1] and 0 < args.max_gap < np.inf):
         parser.error('Expected an ordered nonnegative height interval and a positive gap limit')
-    generate(args.session, args.trajectory, args.scene, args.output, args.height, args.max_gap, ten_hz=args.ten_hz)
+    scene = session_geometry(args.session, args.scene)
+    generate(args.session, args.trajectory, scene, args.output, args.height, args.max_gap, ten_hz=args.ten_hz)

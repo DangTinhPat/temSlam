@@ -2,12 +2,12 @@ import unittest
 
 import numpy as np
 
-from replay import align, optimize, relative, transform, valid_loop
+from obser.planar_slam import align, occupancy_grid, optimize, relative, transform, valid_loop
 
 
 class ScanMatchTests(unittest.TestCase):
     def test_two_rows_average_only_agreeing_columns_after_height_filter(self):
-        from replay import combine_scan_rows
+        from obser.tof_only.replay import combine_scan_rows
 
         points = np.array([[[1.00, .02, .27], [1.5, .10, .27], [1., .2, .02], [1., .3, .02]],
                            [[1.03, .00, .19], [.6, .06, .19], [.8, .2, .20], [1., .3, .60]]])
@@ -16,7 +16,6 @@ class ScanMatchTests(unittest.TestCase):
         self.assertEqual(counts, (1, 1, 1))
 
     def test_occupancy_records_free_hit_and_unseen_separately(self):
-        from replay import occupancy_grid
 
         pose = np.zeros((4, 3))
         scans = [np.array([[1., 0., .20]])] * len(pose)
@@ -25,7 +24,6 @@ class ScanMatchTests(unittest.TestCase):
         np.testing.assert_equal(grid[ij[:, 1], ij[:, 0]], [0, 100, -1])
 
     def test_2d_free_ray_stops_at_confirmed_obstacle_in_its_path(self):
-        from replay import occupancy_grid
 
         poses = np.zeros((6, 3))
         origins = np.zeros_like(poses)
@@ -56,7 +54,7 @@ class ScanMatchTests(unittest.TestCase):
                 np.testing.assert_allclose(result.pose, expected, atol=.012)
 
     def test_wall_refinement_corrects_pose_drift_on_observed_corner(self):
-        from replay import refine_wall_poses
+        from obser.tof_only.replay import refine_wall_poses
 
         t = np.linspace(0., 1., 65)
         truth = np.column_stack((t, .3*t, np.zeros(len(t))))

@@ -55,8 +55,7 @@ def test_local_crop_has_no_artificial_obstacles_at_the_edges():
     hits = empty.copy()
     hits[40, 14] = True
     local = grid.local_costs(window, hits)
-    assert local[25, 0] == 99
-    assert 0 < local[25, 6] < 99
+    assert 0 < local[25, 6] < local[25, 0] < 100
     assert local[-1, -1] == 0
 
 
@@ -68,9 +67,41 @@ def test_cost_falls_with_distance_without_overwriting_unknown():
     cells[5, 5] = -1
     grid = NavigationGrid(cells, [0., 0.], .05)
     assert grid.costs[25, 25] == 100 and grid.costs[5, 5] == -1
-    assert grid.costs[25, 30] == 99
-    assert 0 < grid.costs[25, 33] < grid.costs[25, 32] < 99
+    assert grid.blocked[25, 30]
+    assert np.all(np.diff(grid.costs[25, 25:34]) < 0)
     assert grid.costs[25, 38] == 0
+
+
+def test_shorter_soft_inflation_applies_to_global_and_local_costmaps():
+    from navigation_grid import NavigationGrid
+
+    cells = np.zeros((51, 51))
+    hits = cells.astype(bool)
+    hits[25, 25] = True
+    standard = NavigationGrid(hits, [0., 0.], .05)
+    compact = NavigationGrid(hits, [0., 0.], .05, soft_margin_m=.10)
+    np.testing.assert_array_equal(compact.blocked, standard.blocked)
+    assert compact.costs[25, 33] == 0 < standard.costs[25, 33] < 99
+
+    window = np.s_[:, :]
+    local = NavigationGrid(cells, [0., 0.], .05, soft_margin_m=.10).local_costs(window, hits)
+    assert local[25, 25] == 100 and np.all(np.diff(local[25, 25:32]) < 0)
+    assert local[25, 33] == 0
+
+
+def test_rviz_displays_multiple_increasing_opacities_in_the_inflation_band():
+    from builtin_interfaces.msg import Time
+    from visualization_msgs.msg import Marker
+    from map2_navigation import cost_markers
+
+    image = np.array([[0, 10, 25, 45, 65, 93, 100]])
+    local = cost_markers(Time(), image, np.zeros(2), .05, local=True)
+    rendered = [band for band in local.markers if band.action == Marker.ADD]
+    assert len(rendered) == 6
+    assert np.all(np.diff([band.color.a for band in rendered]) > 0)
+    assert rendered[0].color.a > .30 and rendered[-2].color.a > .85
+    assert all(len(band.points) == 1 for band in rendered)
+    assert all(band.color.r > .7 and max(band.color.g, band.color.b) < .1 for band in rendered)
 
 
 def test_moving_obstacle_uses_native_pose_and_reports_contact():

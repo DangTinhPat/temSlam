@@ -344,14 +344,14 @@ class FixedScanRoute:
                 if self.still_since is None:
                     self.still_since = now
                 if now - self.still_since < 2:
-                    return self._progress("Giữ hướng để quét ToF")
+                    return self._progress("Giữ hướng để quét")
                 self._final_heading_since = self.still_since = None
             if point.get("scan"):
                 self.backend.send("STOP")
                 self.phase = "settle_base"
                 self.started = self._now()
                 self.still_since = None
-                return self._progress("Dừng quét ToF")
+                return self._progress("Dừng lại để quét")
             self.index += 1
         if self.index >= len(self.waypoints):
             self.backend.send("STOP")

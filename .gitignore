@@ -5,6 +5,7 @@ firmware/.pio/
 firmware/build/
 /build/
 /datasets/raw/tof-*/
+/datasets/raw/lidar-2d-*/
 /datasets/processed/sofa_clay/
 /datasets/processed/ball_clay/
 /datasets/processed/scan3d_fusion/

@@ -36,6 +36,18 @@ Visualization Manager:
       Value: /rb_navigation/tof_overlay
       Reliability Policy: Reliable
       Durability Policy: Transient Local
+  - Class: rviz_default_plugins/LaserScan
+    Name: LiDAR scan
+    Enabled: false
+    Alpha: 0.75
+    Color Transformer: FlatColor
+    Color: 94; 115; 131
+    Style: Points
+    Size (Pixels): 2
+    Topic:
+      Value: /rb_navigation/scan
+      Reliability Policy: Best Effort
+      Durability Policy: Volatile
   - Class: rviz_default_plugins/Map
     Name: Local costmap - inspect values
     Enabled: false
@@ -61,6 +73,13 @@ Visualization Manager:
     Alpha: 1
     Topic:
       Value: /rb_navigation/plan
+      Reliability Policy: Reliable
+      Durability Policy: Transient Local
+  - Class: rviz_default_plugins/MarkerArray
+    Name: DWA candidate trajectories
+    Enabled: false
+    Topic:
+      Value: /rb_navigation/local_candidates
       Reliability Policy: Reliable
       Durability Policy: Transient Local
   - Class: rviz_default_plugins/MarkerArray

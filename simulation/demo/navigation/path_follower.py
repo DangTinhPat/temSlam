@@ -19,6 +19,8 @@ def _fresh(stamp, now, age):
 class Navigator:
     """Forward-only path follower, latched until a new explicit goal after stops."""
 
+    lookahead_m = .30
+
     def __init__(self, grid):
         if not math.isfinite(grid.clearance_m) or grid.clearance_m < .25:
             raise ValueError('Navigation requires at least .25m map footprint clearance')
@@ -67,6 +69,10 @@ class Navigator:
 
     def cancel(self):
         return self._stop('cancelled', 'cancelled by operator')
+
+    def pause(self, reason):
+        self._last_now = self._progress_at = None
+        return self._stop('planning', reason)
 
     def update(self, pose, now, obstacles, dt):
         if self.state not in ('planning', 'driving', 'aligning', 'waiting'):
@@ -126,7 +132,7 @@ class Navigator:
         # Short lookahead prevents a visible waypoint beyond a corner advancing the index early.
         target_index = None
         for index in range(len(self.path)-1, self._index-1, -1):
-            if np.linalg.norm(np.asarray(self.path[index])-xy) > .30:
+            if np.linalg.norm(np.asarray(self.path[index])-xy) > self.lookahead_m:
                 continue
             if self.grid.segment_clear(xy, self.path[index]):
                 target_index = index
