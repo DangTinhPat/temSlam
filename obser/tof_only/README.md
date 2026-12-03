@@ -18,6 +18,28 @@ ToF + encoder + IMU → adapter trên SBC → TOFMAP qua TCP
 | [geometry.py](geometry.py), [contours.py](contours.py), [surface.py](surface.py) | Hiệu chuẩn ToF, trích viền và dựng mesh. |
 | [tests/](tests/) | Kiểm thử từng phần của pipeline. |
 
+## Xem ToF và TF trực tiếp từ RB1
+
+Luồng live dùng UART `SENS` và ToF `F2`. RV ghi thời điểm nhận UART theo đồng hồ đơn điệu rồi chuyển tiếp cả hai nguồn qua TCP `8766`. Laptop ghép thời gian, lọc khoảng cách, tính odom bằng native mapper và phát `/odom`, `/tf`, `/tf_static`, `/tof_2d/points` và `/tof_2d/map`. Lưới live dùng odometry bánh và IMU trong hệ `odom`.
+
+Trên RV, đặt `rv_sensor_relay.py` và `rb1_hcr1_probe.py` từ repo robot communication trong cùng thư mục. Dịch vụ VL53L8CX cần đang phát ở `127.0.0.1:9001`. Chạy relay bằng tài khoản có quyền đọc `/dev/ttyS2`.
+
+```bash
+sudo python3 /home/pico/data_bus/rv_sensor_relay.py --bind 10.10.61.244
+```
+
+Trên laptop, build `rb_tof_mapper` theo hướng dẫn bên dưới. Trong môi trường ROS 2, chạy node với thông số gá ToF và trục bánh của robot. Lệnh dưới dùng hình học CAD gần đúng cho tư thế chân cố định.
+
+```bash
+export ROS_DOMAIN_ID=47
+python3 -m obser.tof_only.rv_live_rviz --host 10.10.61.244 \
+  --mapper build/tof_only/rb_tof_mapper \
+  --calibration simulation/scenarios/bmap1_demo_fixed_camera.xml \
+  --radius .035 --track .2401998 --axle-x -.0092608 --axle-z -.0422856
+```
+
+Mở RViz trong cùng ROS domain bằng `rviz2 -d obser/tof_only/tof_live.rviz`. Cấu hình này đặt Fixed Frame thành `odom` và có sẵn các lớp TF, điểm ToF và bản đồ 2D.
+
 ## 1. Chuẩn bị robot và SBC
 
 - Gắn ToF cố định và đọc đủ 64 ô. Đo vị trí, góc gá và xác định trường nhìn của cảm biến để cấu hình trên PC.

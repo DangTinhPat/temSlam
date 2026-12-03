@@ -1,0 +1,66 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Global Options:
+    Background Color: 34; 38; 46
+    Fixed Frame: odom
+    Frame Rate: 30
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Cell Size: 0.5
+      Plane Cell Count: 12
+      Color: 100; 107; 117
+      Value: true
+    - Class: rviz_default_plugins/Map
+      Name: ToF Occupancy
+      Enabled: true
+      Alpha: 0.75
+      Draw Behind: true
+      Topic:
+        Value: /tof_2d/map
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+      Value: true
+    - Class: rviz_default_plugins/PointCloud2
+      Name: ToF-only Points (Rows 2–3)
+      Enabled: true
+      Topic:
+        Value: /tof_2d/points
+        Durability Policy: Volatile
+        Reliability Policy: Reliable
+      Color: 255; 150; 37
+      Color Transformer: FlatColor
+      Position Transformer: XYZ
+      Style: Spheres
+      Size (m): 0.055
+      Decay Time: 0
+      Value: true
+    - Class: rviz_default_plugins/TF
+      Name: Robot TF
+      Enabled: true
+      Show Arrows: true
+      Show Axes: true
+      Show Names: true
+      Marker Scale: 0.45
+      Value: true
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 5
+      Focal Point:
+        X: 1
+        Y: 0
+        Z: 0
+      Pitch: 0.92
+      Yaw: 3.8
+      Target Frame: odom
+Window Geometry:
+  Width: 1220
+  Height: 820
